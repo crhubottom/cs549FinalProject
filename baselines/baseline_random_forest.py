@@ -15,11 +15,7 @@ from starter_code.create_submission import build_submission  # noqa: E402
 
 
 
-def fit_per_sensor_models(
-    X_train: np.ndarray,
-    Y_train: np.ndarray,
-    valid_mask: np.ndarray
-) -> list[RandomForestRegressor]:
+def fit_per_sensor_models(X_train: np.ndarray,Y_train: np.ndarray,valid_mask: np.ndarray) -> list[RandomForestRegressor]:
 
     num_sensors = X_train.shape[2]
     models = []
@@ -29,30 +25,13 @@ def fit_per_sensor_models(
 
         rows = valid_mask[:, s]
 
-        print(
-            f"Training sensor {s + 1}/{num_sensors} "
-            f"({rows.sum()} samples)...",
-            flush=True
-        )
+        print(f"Training sensor {s + 1}/{num_sensors} "f"({rows.sum()} samples)...",flush=True)
 
-        model = RandomForestRegressor(
-            n_estimators=100,
-            random_state=42,
-            n_jobs=-1,
-            max_depth=15
-        )
+        model = RandomForestRegressor(n_estimators=100,random_state=42,n_jobs=-1,max_depth=15)
 
-        model.fit(
-            X_train[rows, :, s],
-            Y_train[rows, :, s]
-        )
+        model.fit(X_train[rows, :, s],Y_train[rows, :, s])
 
-        print(
-            f"Finished sensor {s + 1} in "
-            f"{time.time() - start_time:.2f} seconds",
-            flush=True
-        )
-
+        print(f"Finished sensor {s + 1} in "f"{time.time() - start_time:.2f} seconds",flush=True)
         models.append(model)
 
     return models
@@ -62,10 +41,7 @@ def fit_per_sensor_models(
 def predict_per_sensor(models: list[RandomForestRegressor],X: np.ndarray,forecast_horizon: int) -> np.ndarray:
     num_samples, _, num_sensors = X.shape
 
-    preds = np.empty(
-        (num_samples, forecast_horizon, num_sensors),
-        dtype=np.float32
-    )
+    preds = np.empty((num_samples, forecast_horizon, num_sensors),dtype=np.float32)
 
     X_safe = np.nan_to_num(X, nan=0.0)
 
