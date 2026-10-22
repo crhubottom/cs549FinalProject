@@ -21,14 +21,16 @@ def fit_per_sensor_models(X_train: np.ndarray,Y_train: np.ndarray,valid_mask: np
     models = []
 
     for s in range(num_sensors):
-        start_time = time.time()
+        start_time = time.time() #added to give feedback on how long each sensor takes to train
 
-        rows = valid_mask[:, s]
+        rows = valid_mask[:, s] #mask for valid rows for this sensor
 
         print(f"Training sensor {s + 1}/{num_sensors} "f"({rows.sum()} samples)...",flush=True)
 
+        #using a random forest regressor for each sensor, with 100 trees, a max depth of 15, and using all available cores for parallel processing
         model = RandomForestRegressor(n_estimators=100,random_state=42,n_jobs=-1,max_depth=15)
 
+        #fit the model on the valid rows for this sensor
         model.fit(X_train[rows, :, s],Y_train[rows, :, s])
 
         print(f"Finished sensor {s + 1} in "f"{time.time() - start_time:.2f} seconds",flush=True)
@@ -63,7 +65,7 @@ def main() -> None:
 
 
 
-
+    #how far in the future we want to predict, given by size of Y
     forecast_horizon = train["Y"].shape[1]
     val = load_split("validation")
     print("\nValidation performance:")
