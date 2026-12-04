@@ -442,7 +442,39 @@ Fadhil Al Salihi contributed:
 - Submission generation and integrity verification.
 - Verification tests and reproducibility documentation.
 
+
 ## 16. Acknowledgments and AI Disclosure
+
+### Individual Responsibilities
+
+The contributor was responsible for:
+
+- Configuring and maintaining the development environment.
+- Managing the individual GitHub branch and commit history.
+- Integrating temporal feature representations.
+- Implementing and testing the forecasting pipeline with
+  AI-assisted code development.
+- Coordinating architecture and training configurations
+  with team members.
+- Conducting 12 controlled ablation experiments.
+- Executing verification tests and reviewing their results.
+- Evaluating model performance across three random seeds.
+- Comparing temporal feature configurations.
+- Selecting the best model based on validation MAE.
+- Generating and verifying competition predictions.
+- Organizing research artifacts and experimental results.
+- Preparing reproducibility documentation.
+
+### AI-Assisted Development
+
+OpenAI ChatGPT was used as a supplementary development
+and learning tool to provide technical guidance, generate
+and refine Python code, assist with debugging, develop
+verification tests, support experimental planning and
+statistical interpretation, and draft technical
+documentation and report sections.
+
+### Research Integrity
 
 This implementation uses the course-provided dataset,
 starter utilities, evaluation metrics, and submission
@@ -452,14 +484,10 @@ The experimental architecture and major training
 hyperparameters were aligned with the team's tuned
 standard GRU implementation.
 
-OpenAI ChatGPT was used to assist with implementation,
-code development, debugging, verification planning,
-statistical interpretation, and documentation. The
-contributor executed the experiments, reviewed the
-outputs, and verified the reported results.
-
 All reported experimental metrics were obtained from
-executed training and evaluation runs.
+actual training and evaluation runs conducted by the
+contributor.
 
-No hidden test labels or leaderboard feedback were used
-to select the model in this ablation study.
+No experimental results were fabricated. No hidden test
+labels or leaderboard feedback were used for model
+selection.
