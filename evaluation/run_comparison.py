@@ -24,6 +24,10 @@ def main() -> None:
     ap.add_argument("--models", nargs="*", help="model names to include (default: all in predictions/)")
     ap.add_argument("--pred-dir", default=str(ROOT / "predictions"))
     ap.add_argument("--out-dir", default=str(ROOT / "results"))
+    ap.add_argument("--pair", nargs=2, metavar=("A", "B"), action="append",
+                    help="paired comparison B vs A; repeatable (default: gru_standard->gru_temporal "
+                         "and gru_temporal->blend_lr_gru, whichever exist)")
+    ap.add_argument("--n-boot", type=int, default=2000, help="bootstrap resamples")
     args = ap.parse_args()
 
     pred_dir, out = Path(args.pred_dir), Path(args.out_dir)
@@ -47,6 +51,41 @@ def main() -> None:
     for metric in ["MAE", "RMSE"]:
         A.horizon_comparison(val, preds, metric).round(4).to_csv(out / f"horizon_{metric.lower()}.csv")
     print("\nMAE by horizon:\n", A.horizon_comparison(val, preds).round(3).to_string(), sep="")
+
+    key = A.key_horizon_table(val, preds).round(4)
+    key.to_csv(out / "key_horizons_mae.csv")
+    print("\nMAE at 5 / 15 / 30 / 60 minutes:\n", key.round(3).to_string(), sep="")
+
+    periods = A.period_comparison(val, preds).round(4)
+    periods.to_csv(out / "period_mae.csv")
+    print("\nMAE by period (Memorial Day counted as weekend):\n", periods.round(3).to_string(), sep="")
+
+    boot = A.bootstrap_mae(val, preds, n_boot=args.n_boot).round(4)
+    boot.to_csv(out / "bootstrap_mae.csv")
+    print("\nOverall MAE with 95% day-level bootstrap CI:\n", boot.round(3).to_string(), sep="")
+    A.plot_bootstrap_ci(boot, out / "bootstrap_mae_ci.png")
+
+    regimes = A.regime_comparison(val, preds).round(4)
+    regimes.to_csv(out / "regime_mae.csv")
+    print("\nMAE by traffic regime (diagnostic, uses true future):\n", regimes.round(3).to_string(), sep="")
+    A.plot_regimes(regimes, out / "mae_by_regime.png")
+
+    skill = A.skill_vs_persistence(val, preds).round(2)
+    skill.to_csv(out / "skill_vs_persistence.csv")
+    A.plot_skill(skill, out / "skill_vs_persistence.png")
+
+    default_pairs = [("gru_standard", "gru_temporal"), ("gru_temporal", "blend_lr_gru")]
+    pairs = args.pair or [p for p in default_pairs if set(p) <= preds.keys()]
+    for a, b in pairs:
+        if not {a, b} <= preds.keys():
+            sys.exit(f"--pair: need predictions for both {a} and {b}")
+        pb = A.paired_bootstrap(val, preds[a], preds[b], n_boot=args.n_boot)
+        pb.round(4).to_csv(out / f"paired_{b}_vs_{a}.csv")
+        print(f"\nPaired bootstrap, MAE({b}) - MAE({a}); negative = {b} better:\n",
+              pb.round(3).to_string(), sep="")
+        dh = A.difference_by_hour(val, preds[a], preds[b], n_boot=args.n_boot)
+        dh.round(4).to_csv(out / f"hour_diff_{b}_vs_{a}.csv", index=False)
+        A.plot_hour_difference(dh, a, b, out / f"hour_diff_{b}_vs_{a}.png")
 
     for n, p in preds.items():
         A.metrics_by_sensor(val, p).round(4).to_csv(out / f"sensor_metrics_{n}.csv")

@@ -54,7 +54,7 @@ def predict_per_sensor(models: list[RandomForestRegressor],X: np.ndarray,forecas
 
 
 def main() -> None:
-    print("Baseline 1: Per-sensor Random Forest\n")
+    print("Baseline: Per-sensor Random Forest\n")
 
 
     train = load_split("train")
@@ -71,10 +71,17 @@ def main() -> None:
     print("\nValidation performance:")
     val_pred = predict_per_sensor(models, val["X"], forecast_horizon)
     evaluate_predictions(val_pred)
+
+    # save validation predictions for evaluation/run_comparison.py
+    pred_dir = Path(__file__).resolve().parent.parent / "predictions"
+    pred_dir.mkdir(exist_ok=True)
+    np.save(pred_dir / "random_forest_val.npy", val_pred)
+
     test = load_split("test_features")
     test_pred = predict_per_sensor(models, test["X"], forecast_horizon)
 
-    build_submission(test_pred, out_path="baseline_1_submission.csv")
+    # own filename, so it no longer overwrites the linear-regression baseline's submission
+    build_submission(test_pred, out_path="baseline_random_forest_submission.csv")
 
 
 if __name__ == "__main__":

@@ -245,3 +245,321 @@ def plot_sensor_example(val, preds: dict[str, np.ndarray], sensor: int, sample: 
     fig.tight_layout()
     fig.savefig(out, dpi=200)
     plt.close(fig)
+
+
+# =====================================================================
+# Proposal-specific analysis: key horizons, rush-hour periods, and
+# day-level bootstrap confidence intervals (validation has only 428
+# samples = 19 days x 24 hours, so small MAE gaps can be noise).
+# =====================================================================
+
+# Horizons named in the proposal (index into the 12 steps).
+KEY_HORIZONS = {"5 min": 0, "15 min": 2, "30 min": 5, "60 min": 11}
+
+# Periods by hour of the TARGET time, [start, end). Night wraps midnight.
+# These windows are a choice -- state them in the report.
+PERIODS = {
+    "AM peak (06-10)": (6, 10),
+    "midday (10-15)": (10, 15),
+    "PM peak (15-19)": (15, 19),
+    "night (19-06)": (19, 6),
+}
+
+# Memorial Day 2012 falls inside the validation window; it is a weekday
+# with weekend-like traffic, so by default it is counted as a weekend day.
+HOLIDAYS = {pd.Timestamp("2012-05-28").date()}
+
+
+def key_horizon_table(val: dict, preds: dict[str, np.ndarray], metric: str = "MAE") -> pd.DataFrame:
+    """Rows = models, columns = 5/15/30/60 min plus the 60-min / 5-min growth ratio."""
+    t = horizon_comparison(val, preds, metric).iloc[list(KEY_HORIZONS.values())]
+    t.index = list(KEY_HORIZONS)
+    out = t.T
+    out["60/5 ratio"] = out["60 min"] / out["5 min"]
+    return out
+
+
+def _target_hour_and_weekend(val: dict, holidays_as_weekend: bool = True):
+    """Hour of day and weekend flag for every predicted step, both shaped [N, 12]."""
+    t = pd.DatetimeIndex(_target_times(val).ravel())
+    shape = val["Y"].shape[:2]
+    weekend = t.dayofweek.values >= 5
+    if holidays_as_weekend and HOLIDAYS:
+        weekend |= np.isin(t.date, list(HOLIDAYS))
+    return t.hour.values.reshape(shape), weekend.reshape(shape)
+
+
+def _in_period(hour: np.ndarray, start: int, end: int) -> np.ndarray:
+    return (hour >= start) & (hour < end) if start < end else (hour >= start) | (hour < end)
+
+
+def metrics_by_period(val: dict, y_pred: np.ndarray, holidays_as_weekend: bool = True) -> pd.DataFrame:
+    """Weekday AM peak / midday / PM peak / night, plus weekend (all day)."""
+    _check(val, y_pred)
+    hour, weekend = _target_hour_and_weekend(val, holidays_as_weekend)
+    groups = {f"weekday {name}": (~weekend) & _in_period(hour, *rng) for name, rng in PERIODS.items()}
+    groups["weekend (all day)"] = weekend
+    rows = []
+    for name, sel in groups.items():
+        m = val["mask4d"] & sel[:, :, None]
+        rows.append({"period": name, **_score(val["Y"][m], y_pred[m])})
+    return pd.DataFrame(rows).set_index("period")
+
+
+def period_comparison(val: dict, preds: dict[str, np.ndarray], metric: str = "MAE") -> pd.DataFrame:
+    """Rows = periods, columns = models."""
+    return pd.DataFrame({n: metrics_by_period(val, p)[metric] for n, p in preds.items()})
+
+
+# ------------------------------------------------------------- bootstrap
+def _error_sums(val: dict, y_pred: np.ndarray, cat: np.ndarray | None = None, k: int = 1):
+    """Per-sample absolute-error sums and valid counts, split into k categories.
+
+    cat: int array [N, 12] assigning each (sample, horizon) to a category
+    (e.g. horizon index or hour of day). Returns S, C shaped [N, k].
+    """
+    m = val["mask4d"]
+    err = np.where(m, np.abs(np.nan_to_num(val["Y"]) - np.nan_to_num(y_pred)), 0.0).sum(axis=2)  # [N, 12]
+    cnt = m.sum(axis=2).astype(float)
+    n = err.shape[0]
+    if cat is None:
+        cat = np.zeros(err.shape, dtype=int)
+    rows = np.broadcast_to(np.arange(n)[:, None], err.shape)
+    S, C = np.zeros((n, k)), np.zeros((n, k))
+    np.add.at(S, (rows, cat), err)
+    np.add.at(C, (rows, cat), cnt)
+    return S, C
+
+
+def _day_weights(val: dict, n_boot: int, seed: int) -> np.ndarray:
+    """Bootstrap weights [n_boot, N]: resample whole days (forecast-origin date)."""
+    days = pd.to_datetime(val["timestamps"]).normalize()
+    codes, uniq = pd.factorize(days)
+    g = len(uniq)
+    rng = np.random.default_rng(seed)
+    draws = rng.integers(0, g, size=(n_boot, g))
+    w_day = np.zeros((n_boot, g))
+    np.add.at(w_day, (np.arange(n_boot)[:, None], draws), 1.0)
+    return w_day[:, codes]
+
+
+def _boot_mae(W: np.ndarray, S: np.ndarray, C: np.ndarray) -> np.ndarray:
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return (W @ S) / (W @ C)  # [n_boot, k]
+
+
+def bootstrap_mae(val: dict, preds: dict[str, np.ndarray], n_boot: int = 2000,
+                  seed: int = 0, level: float = 0.95) -> pd.DataFrame:
+    """Overall MAE with a day-level bootstrap confidence interval for every model."""
+    W = _day_weights(val, n_boot, seed)
+    lo, hi = 100 * (1 - level) / 2, 100 * (1 + level) / 2
+    rows = {}
+    for name, p in preds.items():
+        _check(val, p)
+        S, C = _error_sums(val, p)
+        b = _boot_mae(W, S, C)[:, 0]
+        rows[name] = {"MAE": S.sum() / C.sum(), "ci_low": np.percentile(b, lo), "ci_high": np.percentile(b, hi)}
+    return pd.DataFrame(rows).T
+
+
+def paired_bootstrap(val: dict, pred_a: np.ndarray, pred_b: np.ndarray, n_boot: int = 2000,
+                     seed: int = 0, level: float = 0.95) -> pd.DataFrame:
+    """MAE(b) - MAE(a), overall and per horizon, with a paired day-level bootstrap.
+
+    Both models are scored on the SAME resampled days, so day-to-day
+    difficulty cancels out. Negative diff = model b is better.
+    'share_b_better' = fraction of resamples in which b has lower MAE.
+    """
+    _check(val, pred_a)
+    _check(val, pred_b)
+    W = _day_weights(val, n_boot, seed)
+    hcat = np.broadcast_to(np.arange(val["Y"].shape[1]), val["Y"].shape[:2])
+    lo, hi = 100 * (1 - level) / 2, 100 * (1 + level) / 2
+    rows = []
+    for label, cat, k, names in [("overall", None, 1, ["overall"]),
+                                 ("horizon", hcat, 12, [f"h{h + 1:02d}" for h in range(12)])]:
+        Sa, Ca = _error_sums(val, pred_a, cat, k)
+        Sb, Cb = _error_sums(val, pred_b, cat, k)
+        d = _boot_mae(W, Sb, Cb) - _boot_mae(W, Sa, Ca)
+        point = Sb.sum(0) / Cb.sum(0) - Sa.sum(0) / Ca.sum(0)
+        for j, nm in enumerate(names):
+            rows.append({"slice": nm, "diff_b_minus_a": point[j],
+                         "ci_low": np.nanpercentile(d[:, j], lo), "ci_high": np.nanpercentile(d[:, j], hi),
+                         "share_b_better": float(np.mean(d[:, j] < 0))})
+    return pd.DataFrame(rows).set_index("slice")
+
+
+def difference_by_hour(val: dict, pred_a: np.ndarray, pred_b: np.ndarray, n_boot: int = 2000,
+                       seed: int = 0, level: float = 0.95, holidays_as_weekend: bool = True) -> pd.DataFrame:
+    """MAE(b) - MAE(a) for each hour of day, weekday and weekend, with bootstrap CIs.
+
+    Use with a = standard GRU, b = temporal GRU to test the proposal's
+    hypothesis that time features help most during recurring rush hours.
+    Each (hour, day type) cell rests on only ~5-14 days, so expect wide CIs.
+    """
+    hour, weekend = _target_hour_and_weekend(val, holidays_as_weekend)
+    cat = hour + 24 * weekend.astype(int)
+    W = _day_weights(val, n_boot, seed)
+    Sa, Ca = _error_sums(val, pred_a, cat, 48)
+    Sb, Cb = _error_sums(val, pred_b, cat, 48)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        point = Sb.sum(0) / Cb.sum(0) - Sa.sum(0) / Ca.sum(0)
+    d = _boot_mae(W, Sb, Cb) - _boot_mae(W, Sa, Ca)
+    lo, hi = 100 * (1 - level) / 2, 100 * (1 + level) / 2
+    rows = []
+    for j in range(48):
+        if Ca[:, j].sum() == 0:
+            continue
+        rows.append({"day_type": "weekend" if j >= 24 else "weekday", "hour": j % 24,
+                     "diff_b_minus_a": point[j],
+                     "ci_low": np.nanpercentile(d[:, j], lo), "ci_high": np.nanpercentile(d[:, j], hi),
+                     "share_b_better": float(np.nanmean(d[:, j] < 0))})
+    return pd.DataFrame(rows)
+
+
+# --------------------------------------------------------- new plots
+def plot_bootstrap_ci(table: pd.DataFrame, out: Path, level: float = 0.95) -> None:
+    """Dot + interval per model, sorted best to worst (from bootstrap_mae)."""
+    plt = _plt()
+    t = table.sort_values("MAE", ascending=False)
+    fig, ax = plt.subplots(figsize=(7, 0.45 * len(t) + 1.6))
+    y = np.arange(len(t))
+    ax.errorbar(t["MAE"], y, xerr=[t["MAE"] - t["ci_low"], t["ci_high"] - t["MAE"]],
+                fmt="o", color="C0", ecolor="0.4", capsize=3)
+    for yi, v in zip(y, t["MAE"]):
+        ax.annotate(f"{v:.3f}", (v, yi), xytext=(0, 7), textcoords="offset points", ha="center", fontsize=8)
+    ax.set_yticks(y)
+    ax.set_yticklabels(t.index)
+    ax.set_ylim(-0.6, len(t) - 0.3)
+    ax.set_xlabel("Validation MAE (mph)")
+    ax.set_title(f"Overall MAE with {int(level * 100)}% day-level bootstrap interval")
+    ax.grid(axis="x", alpha=0.3)
+    fig.tight_layout()
+    fig.savefig(out, dpi=200)
+    plt.close(fig)
+
+
+def plot_hour_difference(diff: pd.DataFrame, name_a: str, name_b: str, out: Path) -> None:
+    """Bars of MAE(b) - MAE(a) by hour (weekday | weekend), rush hours shaded."""
+    plt = _plt()
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4), sharey=True)
+    for ax, day in zip(axes, ["weekday", "weekend"]):
+        t = diff[diff.day_type == day]
+        if day == "weekday":
+            for nm, (s, e) in PERIODS.items():
+                if "peak" in nm:
+                    ax.axvspan(s - 0.5, e - 0.5, color="0.92", zorder=0)
+        colors = ["C2" if v < 0 else "C3" for v in t.diff_b_minus_a]
+        ax.bar(t.hour, t.diff_b_minus_a, color=colors, zorder=2)
+        ax.errorbar(t.hour, t.diff_b_minus_a,
+                    yerr=[t.diff_b_minus_a - t.ci_low, t.ci_high - t.diff_b_minus_a],
+                    fmt="none", ecolor="0.3", capsize=2, lw=0.8, zorder=3)
+        ax.axhline(0, color="k", lw=0.8)
+        ax.set_title(f"{day}" + (" (grey = AM/PM peak)" if day == "weekday" else ""))
+        ax.set_xlabel("Hour of day (target time)")
+        ax.set_xticks(range(0, 24, 3))
+        ax.grid(axis="y", alpha=0.3)
+    axes[0].set_ylabel(f"MAE({name_b}) - MAE({name_a})  (mph)")
+    fig.suptitle(f"Below zero = {name_b} better than {name_a}")
+    fig.tight_layout()
+    fig.savefig(out, dpi=200)
+    plt.close(fig)
+
+
+# =====================================================================
+# Traffic-change regimes and skill over persistence
+# =====================================================================
+
+# A (sample, sensor) window is labelled by comparing the LAST observed input
+# speed with the TRUE future path. Diagnostic only (uses the true future).
+# Thresholds are a choice -- state them in the report.
+REGIME_CHANGE_MPH = 15.0      # drop / rise needed to count as a transition
+REGIME_CONGESTED_MPH = 40.0   # stable windows below this are "stable congested"
+REGIME_LABELS = ["slowdown (congestion forming)", "recovery (congestion clearing)",
+                 "stable congested", "stable free-flow"]
+
+
+def regime_labels(val: dict, change: float = REGIME_CHANGE_MPH,
+                  congested: float = REGIME_CONGESTED_MPH) -> np.ndarray:
+    """Label each (sample, sensor) with a regime index (see REGIME_LABELS); -1 = unknown."""
+    X, Y = val["X"], val["Y"]
+    last = X[:, -1, :]
+    # if the last reading is missing, fall back to the mean of the last 3
+    with np.errstate(invalid="ignore"), __import__("warnings").catch_warnings():
+        __import__("warnings").simplefilter("ignore", RuntimeWarning)
+        last = np.where(np.isnan(last), np.nanmean(X[:, -3:, :], axis=1), last)
+        y_min, y_max, y_mean = np.nanmin(Y, axis=1), np.nanmax(Y, axis=1), np.nanmean(Y, axis=1)
+    drop, rise = last - y_min, y_max - last
+    lab = np.full(last.shape, -1, dtype=int)
+    ok = ~np.isnan(last) & ~np.isnan(y_mean)
+    slow = ok & (drop >= change) & (drop >= rise)
+    rec = ok & (rise >= change) & (rise > drop)
+    stable = ok & ~slow & ~rec
+    lab[slow], lab[rec] = 0, 1
+    lab[stable & (y_mean < congested)] = 2
+    lab[stable & (y_mean >= congested)] = 3
+    return lab
+
+
+def metrics_by_regime(val: dict, y_pred: np.ndarray) -> pd.DataFrame:
+    _check(val, y_pred)
+    lab = regime_labels(val)
+    valid = val["valid_mask"]
+    rows = []
+    for i, name in enumerate(REGIME_LABELS):
+        sel = valid & (lab == i)
+        m = np.repeat(sel[:, None, :], val["Y"].shape[1], axis=1)
+        rows.append({"regime": name, "share_%": 100 * sel.sum() / valid.sum(),
+                     **_score(val["Y"][m], y_pred[m])})
+    return pd.DataFrame(rows).set_index("regime")
+
+
+def regime_comparison(val: dict, preds: dict[str, np.ndarray], metric: str = "MAE") -> pd.DataFrame:
+    t = {n: metrics_by_regime(val, p)[metric] for n, p in preds.items()}
+    out = pd.DataFrame(t)
+    out.insert(0, "share_%", metrics_by_regime(val, next(iter(preds.values())))["share_%"])
+    return out
+
+
+def skill_vs_persistence(val: dict, preds: dict[str, np.ndarray]) -> pd.DataFrame:
+    """Percent MAE reduction relative to persistence, per horizon (positive = better)."""
+    persist = np.repeat(val["X"][:, -1:, :], val["Y"].shape[1], axis=1)
+    base = metrics_by_horizon(val, np.nan_to_num(persist))["MAE"]
+    t = horizon_comparison(val, {n: p for n, p in preds.items() if n != "persistence"})
+    return t.apply(lambda col: 100 * (1 - col / base))
+
+
+def plot_skill(skill: pd.DataFrame, out: Path) -> None:
+    plt = _plt()
+    fig, ax = plt.subplots(figsize=(7, 4.2))
+    for name in skill.columns:
+        ax.plot(HORIZON_MINUTES, skill[name].values, marker="o", ms=4, label=name)
+    ax.axhline(0, color="k", lw=0.8)
+    ax.set_xlabel("Forecast horizon (minutes ahead)")
+    ax.set_ylabel("MAE improvement over persistence (%)")
+    ax.set_title("Skill over 'repeat the last reading' by horizon")
+    ax.set_xticks(HORIZON_MINUTES)
+    ax.grid(alpha=0.3)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(out, dpi=200)
+    plt.close(fig)
+
+
+def plot_regimes(table: pd.DataFrame, out: Path) -> None:
+    plt = _plt()
+    models = [c for c in table.columns if c != "share_%"]
+    x = np.arange(len(table))
+    w = 0.8 / len(models)
+    fig, ax = plt.subplots(figsize=(9, 4.4))
+    for i, n in enumerate(models):
+        ax.bar(x + i * w - 0.4 + w / 2, table[n].values, w, label=n)
+    ax.set_xticks(x)
+    ax.set_xticklabels([f"{r}\n({s:.1f}% of windows)" for r, s in zip(table.index, table["share_%"])], fontsize=8)
+    ax.set_ylabel("MAE (mph)")
+    ax.set_title(f"Validation MAE by traffic regime (transition = change >= {REGIME_CHANGE_MPH:.0f} mph within 60 min)")
+    ax.grid(axis="y", alpha=0.3)
+    ax.legend(fontsize=8)
+    fig.tight_layout()
+    fig.savefig(out, dpi=200)
+    plt.close(fig)
