@@ -1,0 +1,12 @@
+{
+  "experiment": "tod",
+  "model": "GRU + TOD",
+  "seed": 123,
+  "selection_metric": "official_validation_mae",
+  "mae": 3.263835485106881,
+  "rmse": 6.193076858631467,
+  "mape": 9.138779118930584,
+  "best_epoch": 5,
+  "parameters": 997044,
+  "checkpoint": "enhanced_gru/results/tod_seed123/best_model.pt"
+}
