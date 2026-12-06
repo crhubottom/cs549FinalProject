@@ -25,6 +25,8 @@ To keep the comparison with the enhanced GRU completely fair, the standard GRU u
 
 Every run used the Adam optimizer, batch size 64, gradient clipping at `1.0`, up to 30 epochs, and early stopping if validation MAE did not improve for 5 epochs in a row.
 
+All runs were trained on an Apple Silicon MacBook using the PyTorch MPS backend.
+
 Tuning was done in two steps:
 
 1. **One-at-a-time sweep:** Starting from a base model (hidden size 128, 2 layers, dropout 0.1, learning rate 0.001), I changed one setting at a time—hidden size, number of layers, learning rate, dropout, batch size, and weight decay—to see what actually helped.
