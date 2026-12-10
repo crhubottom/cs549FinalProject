@@ -26,6 +26,7 @@ outputs/
 *.ckpt
 
 # Python
+.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -45,3 +46,5 @@ results/
 
 # Blended model leaderboard file (large, regenerate with blended_model/blend.py --submission)
 blended_model/blend_submission.csv
+# Generated GRU experiment artifacts
+enhanced_gru/results/
