@@ -26,6 +26,7 @@ outputs/
 *.ckpt
 
 # Python
+.venv/
 __pycache__/
 *.pyc
 .pytest_cache/
@@ -38,3 +39,5 @@ __pycache__/
 .DS_Store
 .vscode/
 .idea/
+# Generated GRU experiment artifacts
+enhanced_gru/results/
