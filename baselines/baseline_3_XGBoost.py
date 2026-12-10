@@ -7,7 +7,6 @@ import time
 from pathlib import Path
 
 import numpy as np
-from sklearn.linear_model import LinearRegression
 import xgboost as xgb
 from sklearn.multioutput import MultiOutputRegressor
 
@@ -15,9 +14,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from starter_code.load_data import load_split  # noqa: E402
 from starter_code.evaluate_validation import evaluate_predictions  # noqa: E402
 from starter_code.create_submission import build_submission  # noqa: E402
-
-
-train = load_split("train")
 
 
 def fit_per_sensor_models(X_train: np.ndarray, Y_train: np.ndarray, valid_mask: np.ndarray) -> list[MultiOutputRegressor]:
@@ -55,7 +51,7 @@ def fit_per_sensor_models(X_train: np.ndarray, Y_train: np.ndarray, valid_mask: 
     return models
 
 
-def predict_per_sensor(models: list[LinearRegression], X: np.ndarray) -> np.ndarray:
+def predict_per_sensor(models: list[MultiOutputRegressor], X: np.ndarray) -> np.ndarray:
     """Predicts for every row.
 
     Rows whose input overlapped a long gap are filled with 0.0 purely so
@@ -73,20 +69,26 @@ def predict_per_sensor(models: list[LinearRegression], X: np.ndarray) -> np.ndar
 
 
 def main() -> None:
-    print("Baseline 1: Per-sensor Linear Regression\n")
+    print("Baseline 3: Per-sensor XGBoost\n")
 
     train = load_split("train")
     models = fit_per_sensor_models(train["X"], train["Y"], train["valid_mask"])
-    print(f"Fitted {len(models)} independent linear regression models (one per sensor).")
+    print(f"Fitted {len(models)} independent XGBoost models (one per sensor).")
 
     val = load_split("validation")
     val_pred = predict_per_sensor(models, val["X"])
     print("\nValidation performance:")
     evaluate_predictions(val_pred)
 
+    # save validation predictions for evaluation/run_comparison.py
+    pred_dir = Path(__file__).resolve().parent.parent / "predictions"
+    pred_dir.mkdir(exist_ok=True)
+    np.save(pred_dir / "xgboost_val.npy", val_pred)
+
     test = load_split("test_features")
     test_pred = predict_per_sensor(models, test["X"])
-    build_submission(test_pred, out_path="baseline_1_submission.csv")
+    # own filename, so it no longer overwrites the linear-regression baseline's submission
+    build_submission(test_pred, out_path="baseline_3_xgboost_submission.csv")
 
 
 if __name__ == "__main__":

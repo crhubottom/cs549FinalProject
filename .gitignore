@@ -39,5 +39,12 @@ __pycache__/
 .DS_Store
 .vscode/
 .idea/
+
+# Group analysis outputs
+predictions/
+results/
+
+# Blended model leaderboard file (large, regenerate with blended_model/blend.py --submission)
+blended_model/blend_submission.csv
 # Generated GRU experiment artifacts
 enhanced_gru/results/
