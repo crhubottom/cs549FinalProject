@@ -1,0 +1,7 @@
+,MAE,RMSE,MAPE
+blend_lr_gru,3.1682,5.9748,8.8168
+gru_standard,3.2814,6.2576,9.2206
+gru_temporal,3.2638,6.1931,9.1388
+historical_average,4.5523,8.3179,13.2228
+linear_regression,3.8408,6.8767,10.4536
+persistence,3.8694,7.534,9.5766

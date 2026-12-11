@@ -1,0 +1,6 @@
+period,blend_lr_gru,gru_standard,gru_temporal,historical_average,linear_regression,persistence
+weekday AM peak (06-10),4.37,4.5556,4.559,5.3282,5.488,5.3797
+weekday midday (10-15),3.588,3.7928,3.7889,5.0522,3.8151,4.0995
+weekday PM peak (15-19),5.3318,5.7383,5.6187,8.0676,6.4769,6.1634
+weekday night (19-06),2.6514,2.6437,2.6447,2.9668,3.3606,3.7284
+weekend (all day),2.5582,2.6361,2.6219,4.4454,3.119,2.9399

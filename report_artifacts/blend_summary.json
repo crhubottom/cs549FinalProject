@@ -1,0 +1,22 @@
+{
+  "gru": "gru_temporal",
+  "gru_val_MAE": 3.263835485106881,
+  "blend_cv_MAE_leave_one_day_out": 3.1682461993171676,
+  "blend_cv_RMSE": 5.974801224518707,
+  "blend_cv_MAPE": 8.816808246705708,
+  "blend_in_sample_MAE_optimistic": 3.1676307593226305,
+  "weights_linear_regression": [
+    0.75,
+    0.6,
+    0.45,
+    0.35,
+    0.25,
+    0.2,
+    0.15,
+    0.15,
+    0.1,
+    0.1,
+    0.05,
+    0.05
+  ]
+}
