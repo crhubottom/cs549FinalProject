@@ -1,0 +1,5 @@
+regime,share_%,blend_lr_gru,gru_standard,gru_temporal,historical_average,linear_regression,persistence
+slowdown (congestion forming),7.7981,9.6515,9.7606,9.6487,10.5466,11.7246,11.9114
+recovery (congestion clearing),5.8113,9.2764,9.6595,9.6221,11.5565,11.5883,15.5147
+stable congested,5.5581,5.4452,6.123,5.8821,11.159,6.3137,3.7842
+stable free-flow,80.8325,1.9471,2.0024,2.0107,3.0162,2.3532,2.2622

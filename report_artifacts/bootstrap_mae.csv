@@ -1,0 +1,7 @@
+,MAE,ci_low,ci_high
+blend_lr_gru,3.1682,2.8951,3.4356
+gru_standard,3.2814,2.989,3.563
+gru_temporal,3.2638,2.9753,3.5467
+historical_average,4.5523,4.1581,5.0412
+linear_regression,3.8408,3.5383,4.1454
+persistence,3.8694,3.4864,4.2345
